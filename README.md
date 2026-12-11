@@ -1,3 +1,5 @@
+**Language: English · [Polski](README.pl.md)**
+
 # Offline Vault Organizer
 
 Reorganize and edit a password manager export **entirely offline**, in one HTML file.
@@ -14,7 +16,7 @@ The code is written by an AI assistant (Claude) under the author's direction. Tr
 
 ## Design priorities
 
-1. **Security first.** No network, no storage, strict CSP, data wiped on close, lock and tab exit. See [docs/SECURITY.md](docs/SECURITY.md) for the threat model, including what this tool *cannot* protect against.
+1. **Security first.** No network, no storage, strict CSP, data wiped on close, lock and tab exit. See [docs/SECURITY.md](docs/SECURITY.md) (Polish: [SECURITY.pl.md](docs/SECURITY.pl.md)) for the threat model, including what this tool *cannot* protect against.
 2. **Minimum dependencies.** One third-party file at runtime ([hash-wasm](https://github.com/Daninet/hash-wasm), Argon2 only, MIT, vendored and checksummed). Everything else is plain JavaScript and the browser's WebCrypto. The build is one short Node script without packages.
 3. **Clean, auditable code.** Small modules, each starting with a comment that says what it does and which security rules it follows. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -68,7 +70,7 @@ scripts/build.js     inlines everything into dist/offline-vault-organizer.html
 scripts/verify_export.py   independent decryption check
 vendor/              hash-wasm Argon2 (the only third-party code)
 test/                unit tests, end-to-end test, synthetic fixtures
-docs/                ARCHITECTURE.md, SECURITY.md
+docs/                ARCHITECTURE.md, SECURITY.md (+ Polish versions: *.pl.md)
 ```
 
 ## License

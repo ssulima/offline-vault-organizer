@@ -1,3 +1,5 @@
+**Language: English · [Polski](ARCHITECTURE.pl.md)**
+
 # Architecture
 
 The source is split into small modules that are inlined into one HTML file by `scripts/build.js`.

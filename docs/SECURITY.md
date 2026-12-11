@@ -1,3 +1,5 @@
+**Language: English · [Polski](SECURITY.pl.md)**
+
 # Security model
 
 Goal: nothing you open, read, edit or save in this tool should be readable by anyone but you.

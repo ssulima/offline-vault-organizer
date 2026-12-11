@@ -10,12 +10,14 @@
  *   - Decrypted data exists only in this tab's memory (state.vault, state.undo, the DOM).
  *     It is never written to localStorage, IndexedDB, cookies or any cache.
  *   - wipe() drops every reference to decrypted data and empties the DOM. JavaScript cannot
- *     force the garbage collector or zero strings, so closing the tab is the only complete
- *     cleanup; the UI says so.
+ *     force the garbage collector or overwrite strings and objects, so copies may stay in memory
+ *     until the engine reuses it; closing the tab is the only thing that releases it all. Byte
+ *     buffers we control (passwords as bytes, keys) are zeroed elsewhere, see crypto.js.
  *   - Auto-lock wipes the vault after a period without keyboard/mouse activity
  *     (default 15 minutes, with a 60 second warning). Unsaved changes are lost by design.
- *   - Copied values are overwritten in the clipboard after 30 seconds (best effort: browsers
- *     only allow it while the page has focus; clipboard history tools may keep a copy).
+ *   - Copied values are overwritten in the clipboard after 30 seconds, or when the vault is
+ *     closed or locked. This is best effort only (see copy()): it cannot protect against other
+ *     programs reading the clipboard, and does not run if the tab is closed first.
  */
 (function (root) {
   "use strict";
@@ -81,6 +83,7 @@
     state.fileName = "";
     state.search = "";
     O.dialogs.closeAll();
+    clearClipboard();
     for (const sel of ["#tree", "#list", "#editor", "#bulk", "#status"]) {
       const el = document.querySelector(sel);
       if (el) O.dom.clear(el);
@@ -178,13 +181,26 @@
 
   let clipTimer = null;
 
-  /** Copies text and overwrites the clipboard after 30 seconds. */
+  /** Overwrites the clipboard now, if we copied something into it. Best effort. */
+  function clearClipboard() {
+    if (clipTimer === null) return;
+    clearTimeout(clipTimer);
+    clipTimer = null;
+    try {
+      navigator.clipboard.writeText("").catch(() => { /* page not focused or not allowed */ });
+    } catch (e) { /* clipboard API missing */ }
+  }
+
+  /**
+   * Copies text and tries to overwrite the clipboard after 30 seconds, or sooner when the vault
+   * is closed or locked. This is a timer inside the page: it does not run if the tab is closed
+   * first, browsers may refuse the write while the page is not focused, and other programs
+   * (clipboard managers, other users of the device) can read the value in the meantime.
+   */
   async function copy(text) {
     await navigator.clipboard.writeText(text);
     clearTimeout(clipTimer);
-    clipTimer = setTimeout(() => {
-      navigator.clipboard.writeText("").catch(() => { /* page not focused: nothing we can do */ });
-    }, CLIPBOARD_CLEAR_MS);
+    clipTimer = setTimeout(clearClipboard, CLIPBOARD_CLEAR_MS);
   }
 
   (root.Ovo = root.Ovo || {}).session = Object.freeze({

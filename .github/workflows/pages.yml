@@ -1,0 +1,44 @@
+# Publishes the built single-file app as a GitHub Pages site (the "online version").
+#
+# Deliberately uses NO third-party actions: only git, node and the runner's own tools, so there is
+# nothing to pin and nothing outside this repository that could change what gets published.
+# The site is the branch "gh-pages" (a single commit containing index.html). In the repository
+# settings choose: Settings > Pages > Source: "Deploy from a branch" > gh-pages / (root).
+name: pages
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write # needed only to update the gh-pages branch
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the sources
+        run: |
+          git clone --quiet "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src
+          git -C src checkout --quiet "${GITHUB_SHA}"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Build (no dependencies) and check it matches the committed dist/
+        working-directory: src
+        run: |
+          node scripts/build.js
+          git diff --exit-code -- dist/
+      - name: Publish to gh-pages
+        run: |
+          mkdir site
+          cp src/dist/offline-vault-organizer.html site/index.html
+          touch site/.nojekyll
+          cd site
+          git init --quiet -b gh-pages
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit --quiet -m "Publish ${GITHUB_SHA}"
+          git push --quiet --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

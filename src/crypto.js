@@ -24,11 +24,15 @@
  *
  * Security notes
  *   - All primitives except Argon2id come from the browser's WebCrypto.
- *   - Argon2id comes from the vendored hash-wasm build (vendor/), loaded before this file.
+ *   - Argon2id comes from the vendored hash-wasm build (vendor/), used by kdf.js.
  *   - KDF parameters from a file are validated against the same bounds as the official
  *     importer *before* any derivation, so a hostile file cannot request e.g. 100 GB of RAM.
  *   - The MAC is verified (WebCrypto HMAC verify) before anything is decrypted.
- *   - Intermediate key material is zeroed after use where the API allows it.
+ *   - The slow KDF runs through a replaceable runner (a cancellable Web Worker in the browser,
+ *     see kdf.js). Password bytes, KDF output, the derived keys and decrypted byte buffers are
+ *     zeroed as soon as they are no longer needed. This is best effort: JavaScript strings
+ *     (the password the user typed, the decrypted JSON text) cannot be zeroed, and the engine
+ *     may have made copies.
  *
  * Public API: see the `api` object at the end of the file.
  * Runs in browsers and in Node >= 20 (used by the tests).
@@ -140,29 +144,16 @@
   class WrongPasswordError extends Error {}
   class FormatError extends Error {}
 
-  async function deriveMaterial(password, salt, kdf) {
-    const pw = te.encode(password);
-    const saltBytes = te.encode(salt);
-    if (kdf.kdfType === KdfType.PBKDF2_SHA256) {
-      const base = await subtle().importKey("raw", pw, "PBKDF2", false, ["deriveBits"]);
-      const bits = await subtle().deriveBits(
-        { name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations: kdf.kdfIterations }, base, 256);
-      return new Uint8Array(bits);
-    }
-    const hw = root.hashwasm;
-    if (!hw || typeof hw.argon2id !== "function") throw new Error("Argon2id implementation is not loaded.");
-    const saltHash = new Uint8Array(await subtle().digest("SHA-256", saltBytes));
-    const out = await hw.argon2id({
-      password: pw,
-      salt: saltHash,
-      iterations: kdf.kdfIterations,
-      memorySize: kdf.kdfMemory * 1024, // KiB
-      parallelism: kdf.kdfParallelism,
-      hashLength: 32,
-      outputType: "binary",
-    });
-    return new Uint8Array(out);
-  }
+  /**
+   * Runs the slow KDF. In the browser the UI installs a runner that executes it in a Web Worker
+   * (cancellable); by default (Node, tests) it runs in the current thread.
+   * A runner receives byte arrays it may keep for itself; the caller wipes its own copies.
+   */
+  let kdfRunner = (pw, salt, kdf) => Ovo.kdf.derive(pw, salt, kdf);
+  function setKdfRunner(fn) { kdfRunner = fn; }
+
+  /** Memory the KDF needs, for warnings in the UI. */
+  function kdfCostMiB(kdf) { return kdf.kdfType === KdfType.Argon2id ? kdf.kdfMemory : 1; }
 
   async function hkdfExpand32(prk, info) {
     // RFC 5869 expand step; one block is enough for 32 bytes with SHA-256.
@@ -172,12 +163,27 @@
   }
 
   /** Derives the 64-byte stretched key: { encKey, macKey } as raw bytes. */
-  async function deriveExportKey(password, salt, kdf) {
-    const material = await deriveMaterial(password, salt, validateKdf(kdf));
-    const encKey = await hkdfExpand32(material, "enc");
-    const macKey = await hkdfExpand32(material, "mac");
-    material.fill(0);
-    return { encKey, macKey };
+  async function deriveExportKey(password, salt, kdf, opts) {
+    const cfg = validateKdf(kdf);
+    const pw = te.encode(password);
+    const saltBytes = te.encode(salt);
+    let material;
+    try {
+      material = await kdfRunner(pw, saltBytes, cfg, opts || {});
+    } finally {
+      pw.fill(0);
+      saltBytes.fill(0);
+    }
+    try {
+      return { encKey: await hkdfExpand32(material, "enc"), macKey: await hkdfExpand32(material, "mac") };
+    } finally {
+      material.fill(0);
+    }
+  }
+
+  /** Zeroes a key returned by deriveExportKey. Best effort: JavaScript may keep other copies. */
+  function wipeKey(key) {
+    if (key) { key.encKey.fill(0); key.macKey.fill(0); }
   }
 
   // ---------------------------------------------------------------- EncString (type 2)
@@ -185,7 +191,9 @@
   async function encryptString(plaintext, key) {
     const iv = randomBytes(16);
     const ek = await subtle().importKey("raw", key.encKey, { name: "AES-CBC" }, false, ["encrypt"]);
-    const ct = new Uint8Array(await subtle().encrypt({ name: "AES-CBC", iv }, ek, te.encode(plaintext)));
+    const data = te.encode(plaintext);
+    const ct = new Uint8Array(await subtle().encrypt({ name: "AES-CBC", iv }, ek, data));
+    data.fill(0);
     const mk = await subtle().importKey("raw", key.macKey, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     const mac = new Uint8Array(await subtle().sign("HMAC", mk, concat(iv, ct)));
     return `2.${bytesToB64(iv)}|${bytesToB64(ct)}|${bytesToB64(mac)}`;
@@ -212,8 +220,12 @@
     const ok = await subtle().verify("HMAC", mk, mac, concat(iv, ct));
     if (!ok) throw new WrongPasswordError("MAC check failed (wrong password or damaged file).");
     const ek = await subtle().importKey("raw", key.encKey, { name: "AES-CBC" }, false, ["decrypt"]);
-    const pt = await subtle().decrypt({ name: "AES-CBC", iv }, ek, ct);
-    return td.decode(pt);
+    const pt = new Uint8Array(await subtle().decrypt({ name: "AES-CBC", iv }, ek, ct));
+    try {
+      return td.decode(pt);
+    } finally {
+      pt.fill(0);
+    }
   }
 
   // ---------------------------------------------------------------- file formats
@@ -243,21 +255,26 @@
    * Decrypts a password-protected export.
    * @returns {{ text: string, vault: object, kdf: object }}
    */
-  async function decryptExport(doc, password) {
+  async function decryptExport(doc, password, opts) {
     if (detectFormat(doc) !== "password") throw new FormatError("Not a password-protected export.");
     for (const k of ["salt", "encKeyValidation_DO_NOT_EDIT", "data"]) {
       if (!doc[k] || typeof doc[k] !== "string") throw new FormatError(`Missing field "${k}".`);
     }
     if (!password) throw new WrongPasswordError("Password is empty.");
     const kdf = kdfFromFile(doc); // validate before spending CPU/RAM on derivation
-    const key = await deriveExportKey(password, doc.salt, kdf);
+    const key = await deriveExportKey(password, doc.salt, kdf, opts);
+    let text;
     try {
-      await decryptString(doc.encKeyValidation_DO_NOT_EDIT, key);
-    } catch (e) {
-      if (e instanceof FormatError) throw e;
-      throw new WrongPasswordError("Wrong password.");
+      try {
+        await decryptString(doc.encKeyValidation_DO_NOT_EDIT, key);
+      } catch (e) {
+        if (e instanceof FormatError) throw e;
+        throw new WrongPasswordError("Wrong password.");
+      }
+      text = await decryptString(doc.data, key);
+    } finally {
+      wipeKey(key);
     }
-    const text = await decryptString(doc.data, key);
     let vault;
     try {
       vault = JSON.parse(text);
@@ -269,11 +286,11 @@
   }
 
   /** Builds a password-protected export (object, not yet serialized) from a plain vault object. */
-  async function encryptExport(vault, password, kdfCfg) {
+  async function encryptExport(vault, password, kdfCfg, opts) {
     if (!password) throw new Error("Password is empty.");
     const kdf = validateKdf(kdfCfg);
     const salt = bytesToB64(randomBytes(16));
-    const key = await deriveExportKey(password, salt, kdf);
+    const key = await deriveExportKey(password, salt, kdf, opts);
     const doc = {
       encrypted: true,
       passwordProtected: true,
@@ -285,8 +302,12 @@
       doc.kdfMemory = kdf.kdfMemory;
       doc.kdfParallelism = kdf.kdfParallelism;
     }
-    doc.encKeyValidation_DO_NOT_EDIT = await encryptString(newGuid(), key);
-    doc.data = await encryptString(serializePlain(vault), key);
+    try {
+      doc.encKeyValidation_DO_NOT_EDIT = await encryptString(newGuid(), key);
+      doc.data = await encryptString(serializePlain(vault), key);
+    } finally {
+      wipeKey(key);
+    }
     return doc;
   }
 
@@ -300,7 +321,7 @@
 
   const api = {
     KdfType, KDF_BOUNDS, KDF_DEFAULTS, KdfError, WrongPasswordError, FormatError,
-    bytesToB64, b64ToBytes, newGuid, validateKdf, deriveExportKey, encryptString, decryptString,
+    bytesToB64, b64ToBytes, newGuid, validateKdf, deriveExportKey, wipeKey, setKdfRunner, kdfCostMiB, encryptString, decryptString,
     detectFormat, kdfFromFile, decryptExport, encryptExport, serializePlain, serializeEncrypted,
   };
   Ovo.crypto = Object.freeze(api);

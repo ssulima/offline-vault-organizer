@@ -3,7 +3,7 @@
  *
  * Purpose
  *   Starts the application: wires the header buttons, file drop, keyboard shortcuts,
- *   language and auto-lock selectors, and provides renderAll() / renderStatus().
+ *   language and auto-lock selectors, the About dialog and the author line on the start screen, and provides renderAll() / renderStatus().
  *   This file is loaded last.
  *
  * Keyboard
@@ -30,7 +30,10 @@
     $("#btn-undo").disabled = !S.undo.length;
     if (!S.vault) return;
     s.append(h("span.file", { text: S.fileName }), " · ", h("span", { text: t("itemsCount", { n: S.vault.items.length }) }));
-    if (S.loadedKdf) s.append(" · ", h("span", { text: S.loadedKdf.kdfType === 1 ? "Argon2id" : "PBKDF2" }));
+    if (S.loadedKdf) {
+      const argon = S.loadedKdf.kdfType === 1;
+      s.append(" · ", O.help.term(argon ? "argon2id" : "pbkdf2", argon ? "Argon2id" : "PBKDF2"));
+    }
     if (S.dirty) s.append(" · ", h("span.dirty", { text: t("modified") }));
   }
 
@@ -69,7 +72,13 @@
   function applyStaticText() {
     const { h, clear } = O.dom;
     document.documentElement.lang = O.i18n.lang;
-    for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
+    for (const el of document.querySelectorAll("[data-t]")) {
+      el.textContent = t(el.dataset.t);
+      if (el.hasAttribute("data-rich")) O.help.annotate(el);           // names like Argon2id get an explanation
+      if (el.dataset.help) el.append(" ", O.help.badge(el.dataset.help, el.textContent));
+    }
+    renderGateFooter();
+    renderOnlineNote();
     for (const el of document.querySelectorAll("[data-t-placeholder]")) el.placeholder = t(el.dataset.tPlaceholder);
     for (const el of document.querySelectorAll("[data-t-label]")) el.setAttribute("aria-label", t(el.dataset.tLabel));
     const tf = $("#type-filter");
@@ -84,14 +93,60 @@
     lock.value = curLock;
   }
 
+  // ---------------------------------------------------------------- author, About
+
+  const AUTHOR = "ssulima";
+  const AUTHOR_URL = "https://github.com/ssulima";
+  const REPO_URL = "https://github.com/ssulima/offline-vault-organizer";
+
+  /** External link. Opens in a new tab without sending a referrer; the page itself never connects. */
+  const link = (href, text) => O.dom.h("a", { href, text, target: "_blank", rel: "noopener noreferrer" });
+
+  /** Text that contains "{author}" with the author's name as a link. */
+  function withAuthor(key) {
+    const [before, after] = t(key, { author: "\u0000" }).split("\u0000");
+    return [before, link(AUTHOR_URL, AUTHOR), after || ""];
+  }
+
+  /** Shown only when the page is served over http(s), i.e. the online copy; never for file://. */
+  function renderOnlineNote() {
+    const bar = $("#online-note");
+    if (!/^https?:$/.test(location.protocol)) { bar.hidden = true; return; }
+    O.dom.clear(bar).append(t("onlineNotice"), " ",
+      link(REPO_URL + "/releases/latest", t("onlineRelease")), " · ", link(REPO_URL + "#build-it-yourself", t("onlineBuild")));
+    bar.hidden = false;
+  }
+
+  function renderGateFooter() {
+    const { h, clear } = O.dom;
+    clear($("#gate-foot")).append(
+      h("span", {}, ...withAuthor("footerMade")), " · ", link(REPO_URL, t("aboutRepo")), " · ", h("span", { text: t("sourceAuthor") }));
+  }
+
+  function showAbout() {
+    const { h } = O.dom;
+    const body = h("div.about", {},
+      h("p", {}, ...withAuthor("aboutAuthor")),
+      h("p", { text: t("aboutAi") }),
+      h("p", { text: t("aboutLicense") }),
+      h("p", {}, link(REPO_URL, t("aboutRepo") + " – " + REPO_URL.replace("https://", ""))),
+      h("p.muted", { text: t("aboutLinkNote") }),
+      h("h3", { text: t("glossaryTitle") }),
+      O.help.glossary());
+    return O.dialogs.dialog({ title: t("aboutTitle"), body, cancel: false, okLabel: t("ok") });
+  }
+
   // ---------------------------------------------------------------- init
 
   function init() {
     const { h } = O.dom;
     const S = O.session.state;
 
+    O.i18n.lang = O.i18n.detect();
+    O.help.install();
+    $("#btn-about").addEventListener("click", showAbout);
     const langSel = $("#lang");
-    for (const l of O.i18n.languages) langSel.append(h("option", { value: l, text: l.toUpperCase() }));
+    for (const l of O.i18n.languages) langSel.append(h("option", { value: l, text: O.i18n.nameOf(l), lang: l }));
     langSel.value = O.i18n.lang;
     langSel.addEventListener("change", () => { O.i18n.lang = langSel.value; applyStaticText(); renderAll(); });
     $("#lock-select").addEventListener("change", (e) => O.session.setLockMinutes(Number(e.target.value)));

@@ -19,24 +19,44 @@
     <button type="button" id="btn-save-plain" data-t="savePlain"></button>
     <button type="button" id="btn-close" data-t="close"></button>
     <select id="lock-select" data-t-label="autoLockOff"></select>
+    <button type="button" id="btn-about" data-t="aboutButton"></button>
     <select id="lang" data-t-label="language"></select>
   </div>
 </header>
 <div id="lock-warning" class="lock-warning" role="alert" hidden></div>
+<div id="online-note" class="online-note" role="note" hidden></div>
 <div id="status" class="status" aria-live="polite"></div>
 
 <main class="start">
-  <h1 data-t="appName"></h1>
-  <p data-t="tagline"></p>
-  <div class="dropzone"><span data-t="dropHere"></span> <button type="button" class="btn-open primary" data-t="chooseFile"></button></div>
-  <ul class="notes">
-    <li data-t="startNote1"></li>
-    <li data-t="startNote2"></li>
-    <li data-t="startNote3"></li>
-  </ul>
-  <h2 data-t="howTo"></h2>
-  <ol class="notes"><li data-t="howTo1"></li><li data-t="howTo2"></li><li data-t="howTo3"></li></ol>
-  <p class="muted" data-t="sourceAuthor"></p>
+  <section class="hero">
+    <div class="logo" aria-hidden="true"><span></span></div>
+    <h1 data-t="appName"></h1>
+    <p class="tagline" data-t="tagline"></p>
+    <ul class="pills">
+      <li data-t="pillNoNetwork"></li>
+      <li data-t="pillNoStorage"></li>
+      <li data-t="pillOpenSource"></li>
+    </ul>
+  </section>
+  <section class="dropzone">
+    <div class="dz-icon" aria-hidden="true"></div>
+    <p class="dz-title" data-t="dropHere"></p>
+    <button type="button" class="btn-open primary big" data-t="chooseFile"></button>
+    <p class="dz-note" data-t="gateLocal"></p>
+  </section>
+  <section class="how">
+    <h2 data-t="stepsTitle"></h2>
+    <ol class="steps"><li data-t="howTo1"></li><li data-t="howTo2"></li><li data-t="howTo3"></li></ol>
+  </section>
+  <section class="notes-card">
+    <ul class="notes">
+      <li data-t="startNote1" data-rich></li>
+      <li data-t="startNote2" data-rich data-help="accountRestricted"></li>
+      <li data-t="startNote3"></li>
+      <li data-t="startNote4" data-rich></li>
+    </ul>
+  </section>
+  <footer class="gate-foot" id="gate-foot"></footer>
 </main>
 
 <div class="app" id="app">
@@ -54,6 +74,8 @@
 
 <input id="file-input" type="file" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status" hidden></div>
+<!-- Inert text, never executed in the page: the source of the key derivation Web Worker (see src/ui/kdf-client.js). -->
+<script type="text/plain" id="kdf-worker-src">{{WORKER}}</script>
 <script>{{SCRIPT}}</script>
 </body>
 </html>

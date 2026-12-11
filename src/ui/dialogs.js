@@ -19,12 +19,13 @@
   /**
    * Shows a dialog and resolves with the field values, or null when cancelled.
    * @param {object} o
-   *   title, text, okLabel, danger, cancel(=true)
-   *   fields: [{ name, label, type: "text"|"password"|"number"|"select", value, options, onChange, autocomplete, min, max }]
-   *   onSubmit(values, showMessage): async validator/worker. Return false to keep the dialog open;
-   *            throw to show the error message.
+   *   title, text, body (an extra DOM node shown under the text), okLabel, danger, cancel(=true)
+   *   fields: [{ name, label, help (glossary id, shows a "?" explanation), type: "text"|"password"|"number"|"select", value, options, onChange, autocomplete, min, max }]
+   *   onSubmit(values, showMessage, signal): async validator/worker. Return false to keep the dialog
+   *            open; throw to show the error message. `signal` is aborted when the user presses
+   *            Cancel (or Esc) while onSubmit is still running; the dialog then stays open.
    */
-  function dialog({ title, text, fields = [], okLabel, danger = false, cancel = true, onSubmit }) {
+  function dialog({ title, text, body, fields = [], okLabel, danger = false, cancel = true, onSubmit }) {
     const { h } = O.dom;
     const t = O.i18n.t;
     return new Promise((resolve) => {
@@ -33,7 +34,8 @@
       const msg = h("p.dlg-msg", { role: "status", "aria-live": "polite" });
       const inputs = {};
       form.append(h("h2", { text: title }));
-      if (text) form.append(h("p.dlg-text", { text }));
+      if (text) form.append(O.help.annotate(h("p.dlg-text", { text })));
+      if (body) form.append(body);
       for (const f of fields) {
         const id = "dlg-" + f.name;
         let input;
@@ -46,12 +48,14 @@
         }
         if (f.onChange) input.addEventListener("change", () => f.onChange(inputs));
         inputs[f.name] = input;
-        form.append(h("label.field", { for: id }, h("span", { text: f.label }), input));
+        form.append(h("label.field", { for: id }, h("span", {}, f.label, f.help ? O.help.badge(f.help, f.label) : null), input));
       }
       form.append(msg);
       const ok = h("button" + (danger ? ".danger" : ".primary"), { type: "submit", text: okLabel || t("ok") });
       const buttons = h("div.dlg-buttons");
-      if (cancel) buttons.append(h("button", { type: "button", text: t("cancel"), onclick: () => dlg.close("cancel") }));
+      let abort = null; // AbortController of the running onSubmit, if any
+      const onCancel = () => { if (abort) abort.abort(); else dlg.close("cancel"); };
+      if (cancel) buttons.append(h("button", { type: "button", text: t("cancel"), onclick: onCancel }));
       buttons.append(ok);
       form.append(buttons);
       dlg.append(form);
@@ -64,26 +68,29 @@
         const values = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
         if (onSubmit) {
           busy = true;
+          abort = new AbortController();
           ok.disabled = true;
           msg.textContent = "";
           msg.classList.remove("error");
           try {
-            const res = await onSubmit(values, (m, isError) => { msg.textContent = m; msg.classList.toggle("error", !!isError); });
+            const res = await onSubmit(values, (m, isError) => { msg.textContent = m; msg.classList.toggle("error", !!isError); }, abort.signal);
             if (res === false) return;
           } catch (ex) {
-            msg.textContent = ex.message || String(ex);
-            msg.classList.add("error");
+            if (abort.signal.aborted) msg.textContent = t("kdfCancelled");
+            else { msg.textContent = ex.message || String(ex); msg.classList.add("error"); }
             return;
           } finally {
             busy = false;
+            abort = null;
             ok.disabled = false;
           }
         }
         dlg.close("ok");
         resolve(values);
       });
-      dlg.addEventListener("cancel", (e) => { if (busy) e.preventDefault(); });
+      dlg.addEventListener("cancel", (e) => { if (busy) { e.preventDefault(); onCancel(); } });
       dlg.addEventListener("close", () => {
+        if (abort) abort.abort(); // closed from outside (auto-lock) while a computation runs
         for (const el of Object.values(inputs)) el.value = "";
         dlg.remove();
         if (dlg.returnValue !== "ok") resolve(null);

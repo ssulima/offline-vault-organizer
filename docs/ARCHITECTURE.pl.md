@@ -24,7 +24,7 @@ Nie ma bundlera, transpilera ani `import`: każdy moduł to funkcja natychmiast 
                  vendor/hash-wasm (tylko Argon2id)   +   WebCrypto (cała reszta)
 ```
 
-Kolejność ładowania (zob. `SCRIPTS` w `scripts/build.js`): vendor, crypto, model, i18n, dom, dialogs, session, files, tree, list, editor, main.
+Kolejność ładowania (zob. `SCRIPTS` w `scripts/build.js`): crypto, validate, model, i18n, pliki językowe, dom, help, dialogs, session, kdf-client, files, tree, list, editor, main. Wyprowadzanie klucza działa w Web Workerze, którego kod (hash-wasm, `kdf.js`, `kdf-worker.js`) jest osadzony jako nieaktywny tekst `<script type="text/plain">` i uruchamiany z adresu `blob:` (zob. `ui/kdf-client.js`).
 Moduły wywołują się nawzajem dopiero w czasie działania przez `Ovo.<nazwa>`, więc kolejność ma znaczenie tylko dla `main.js`, który uruchamia aplikację i jest ostatni.
 
 | Moduł | Odpowiedzialność | Dotyka DOM | Dotyka sekretów |
@@ -38,8 +38,13 @@ Moduły wywołują się nawzajem dopiero w czasie działania przez `Ovo.<nazwa>`
 | `ui/tree.js` | Pasek folderów oraz cele upuszczania folderów i wpisów | tak | nie |
 | `ui/list.js` | Lista wpisów, wyszukiwanie, zaznaczanie, akcje zbiorcze | tak | tylko nazwy |
 | `ui/editor.js` | Edytor pól dla wszystkich typów wpisów | tak | tak (domyślnie zamaskowane) |
-| `ui/i18n.js` | Teksty angielskie i polskie | nie | nie |
-| `ui/main.js` | Połączenie całości | tak | nie |
+| `kdf.js`, `kdf-worker.js` | Wyprowadzanie klucza (PBKDF2 przez WebCrypto, Argon2id przez hash-wasm); worker czyści swoje kopie | nie | hasło, klucz |
+| `validate.js` | Limity rozmiaru, liczby i głębokości oraz kontrola schematu całego eksportu, zanim sejf zostanie użyty | nie | czyta sejf |
+| `ui/kdf-client.js` | Uruchamia workera, postęp, anulowanie, limit 10 minut, polityka Trusted Types dla adresu blob | nie | hasło w przelocie |
+| `ui/help.js` | Dymki z objaśnieniami pojęć technicznych, słowniczek, dostępne z klawiatury i dotykiem | tak | nie |
+| `ui/i18n.js` | Rdzeń tłumaczeń: `t()`, wykrywanie i lista języków | nie | nie |
+| `ui/lang/<kod>.js`, `ui/lang/glossary/<kod>.js` | Teksty interfejsu i objaśnienia pojęć, po jednym pliku na język (en, pl, de, fr, es, it, pt, nl, uk, zh, ja) | nie | nie |
+| `ui/main.js` | Połączenie całości, okno O programie, linia autora, komunikat tylko w kopii online | tak | nie |
 
 ## Przepływ danych
 
@@ -58,6 +63,6 @@ Obiekt sejfu *jest* wczytanym eksportem. Kod zmienia tylko te właściwości, kt
 
 ## Rozbudowa
 
-- **Język:** dodaj klucz do `STRINGS` w `ui/i18n.js`.
+- **Język:** skopiuj `ui/lang/en.js` i `ui/lang/glossary/en.js` pod nowy kod, przetłumacz wartości (zachowaj klucze i `{symbole}`), dodaj kod do `ORDER` w `ui/i18n.js`, a oba pliki do `SCRIPTS` w `scripts/build.js`. `npm test` sprawdza, że żaden klucz nie brakuje ani nie jest pusty.
 - **Pole:** dodaj je do `TYPE_FIELDS` w `model.js`; edytor i szablon nowego wpisu dopasują się same.
 - **Moduł:** utwórz `src/ui/x.js` z komentarzem nagłówkowym (cel, uwagi o bezpieczeństwie), dopisz go do `SCRIPTS` w `scripts/build.js` i uruchom `npm run e2e`.

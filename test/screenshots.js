@@ -69,6 +69,9 @@ const demo = {
     await page.selectOption("#dlg-kdfType", "1");
     await page.waitForSelector("dialog[open]");
     await page.screenshot({ path: path.join(OUT, `encrypt-${lang}.png`) });
+    await page.locator("dialog .term.badge").nth(1).hover();
+    await page.screenshot({ path: path.join(OUT, `explain-${lang}.png`) });
+    await page.keyboard.press("Escape");
     await ctx.close();
   }
   await browser.close();

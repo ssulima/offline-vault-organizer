@@ -5,6 +5,7 @@ const crypto = require("node:crypto");
 
 // Use the exact vendored Argon2 build that ships inside the HTML file.
 globalThis.hashwasm = require("../vendor/hash-wasm-argon2.umd.min.js");
+require("../src/kdf.js");
 const C = { ...require("../src/crypto.js"), ...require("../src/model.js") };
 const { individualVault, orgVault } = require("./fixtures.js");
 

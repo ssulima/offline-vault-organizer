@@ -62,7 +62,7 @@
   }
 
   /** Text field bound to obj[key]. kind: null | "secret" | "multiline" | "secret-multiline". */
-  function textField(item, obj, key, label, kind, refreshRow) {
+  function textField(item, obj, key, label, kind, refreshRow, help) {
     const { h } = O.dom;
     const id = "ed-" + key + "-" + (++uid);
     const multiline = !!kind && kind.includes("multiline");
@@ -88,11 +88,13 @@
       tools.append(toggle);
     }
     if (secret || key === "username") tools.append(copyButton(() => input.value));
-    return h("label.field", { for: id }, h("span", { text: label }), h("span.field-row", {}, input, tools));
+    return h("label.field", { for: id }, h("span", {}, label, help ? O.help.badge(help, label) : null), h("span.field-row", {}, input, tools));
   }
 
-  function section(title, ...children) {
-    return O.dom.h("fieldset", {}, O.dom.h("legend", { text: title }), ...children);
+  /** Fieldset with a title; `help` (glossary id) adds a "?" explanation next to the title. */
+  function section(title, ...children) { return sectionHelp(title, null, ...children); }
+  function sectionHelp(title, help, ...children) {
+    return O.dom.h("fieldset", {}, O.dom.h("legend", {}, title, help ? O.help.badge(help, title) : null), ...children);
   }
 
   // ---------------------------------------------------------------- main form
@@ -132,12 +134,12 @@
     rep.addEventListener("change", () => change(item, () => { item.reprompt = rep.checked ? 1 : 0; }));
     ed.append(h("div.checks", {},
       h("label.check", {}, fav, h("span", { text: t("f_favorite") })),
-      h("label.check", {}, rep, h("span", { text: t("f_reprompt") }))));
+      h("label.check", {}, rep, h("span", {}, t("f_reprompt"), O.help.badge("reprompt", t("f_reprompt"))))));
 
     if (prop && item.type !== 2) ed.append(typeSection(item, prop));
     if (item.type === 1 && item.login) ed.append(uriSection(item));
     if (item.login && Array.isArray(item.login.fido2Credentials) && item.login.fido2Credentials.length) {
-      ed.append(section(t("f_passkeys"),
+      ed.append(sectionHelp(t("f_passkeys"), "passkey",
         h("p.muted", { text: t("passkeysNote", { n: item.login.fido2Credentials.length }) }),
         h("ul.plain", {}, item.login.fido2Credentials.map((c) =>
           h("li", { text: [c.rpId, c.userName || c.userDisplayName, c.creationDate].filter(Boolean).join(" · ") })))));
@@ -185,7 +187,7 @@
       });
       box.append(h("label.check", {}, cb, h("span", { text: O.model.normalizePath(c.name) })));
     }
-    return h("div.field", {}, h("span", { text: t("f_collections") }), box);
+    return h("div.field", {}, h("span", {}, t("f_collections"), O.help.badge("collection", t("f_collections"))), box);
   }
 
   function typeSection(item, prop) {
@@ -193,7 +195,7 @@
     const obj = item[prop];
     const known = O.model.TYPE_FIELDS[item.type] || [];
     const fs = section(t("type" + item.type));
-    for (const [key, kind] of known) fs.append(textField(item, obj, key, t(key), kind, true));
+    for (const [key, kind] of known) fs.append(textField(item, obj, key, t(key), kind, true, key === "totp" ? "totp" : null));
     // Unknown text fields from newer export versions: editable, never dropped.
     const skip = new Set(known.map(([k]) => k).concat(["uris", "fido2Credentials", "passwordRevisionDate", "autofillOnPageLoad"]));
     for (const key of Object.keys(obj)) {
@@ -222,7 +224,7 @@
       });
     };
     draw();
-    return section(t("f_uris"), list, h("button", { type: "button", text: "+ " + t("addUri"), onclick: () => {
+    return sectionHelp(t("f_uris"), "uri", list, h("button", { type: "button", text: "+ " + t("addUri"), onclick: () => {
       change(item, () => {
         if (!Array.isArray(login.uris)) login.uris = [];
         login.uris.push({ match: null, uri: null });

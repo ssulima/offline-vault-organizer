@@ -29,7 +29,8 @@ The code is written by an AI assistant (Claude) under the author's direction. Tr
 - Passkeys and any field the tool does not know are **kept untouched**.
 - Undo (50 steps), search, type filter.
 - Saves **plain JSON** (with a warning) or **re-encrypts** with a password you choose, in the same format the official apps use. Every encrypted file is decrypted again and compared with the data in memory before it is offered for download.
-- English and Polish interface.
+- Interface in **11 languages** (English, Polish, German, French, Spanish, Italian, Portuguese, Dutch, Ukrainian, Chinese, Japanese), chosen from your browser settings and switchable in the header.
+- **Plain-language explanations** (tooltips, also on keyboard and touch) for technical terms: Argon2id, PBKDF2, KDF, iterations, memory, parallelism, TOTP, passkey, CSP and more. The **About** dialog shows the author, the repository link and a full glossary.
 
 ### What it cannot open
 
@@ -38,6 +39,10 @@ The code is written by an AI assistant (Claude) under the author's direction. Tr
 ## Screenshots
 
 Demo vault with invented data. Nothing here is real.
+
+![Start screen](docs/img/start-en.png)
+
+*Start screen. The file is read inside the tab only.*
 
 ![Folders on the left, items in the middle, the editor on the right](docs/img/main-en.png)
 
@@ -51,21 +56,40 @@ Demo vault with invented data. Nothing here is real.
 
 *Save re-encrypted with PBKDF2 or Argon2id. The file is decrypted again and checked before the download starts.*
 
+![A tooltip explaining what iterations are](docs/img/explain-en.png)
+
+*Technical terms explain themselves: hover, focus with Tab, or tap the "?". Esc closes the bubble.*
+
 ## Use it
 
-1. Download `dist/offline-vault-organizer.html` (or build it, below).
+1. Download `offline-vault-organizer-vX.Y.Z.html` from the [latest release](https://github.com/ssulima/offline-vault-organizer/releases/latest) and check its checksum (see [Releases](#releases-and-the-online-version)), or build it yourself (below).
 2. In the official app export your vault as `.json` (or password-protected `.json`).
 3. Open the HTML file in a current Chrome, Edge, Firefox or Safari. Disconnecting from the network first is a good habit.
 4. Open the export, reorganize, then **Save encrypted** (recommended) or **Save JSON**.
 5. Import the new file. **Import adds items**, so empty the vault first (or try it on a test account) to avoid duplicates, and keep the original export until you have checked the result.
 6. Delete every plaintext export and empty the trash.
 
+## Releases and the online version
+
+- **Releases.** Pushing a version tag (`git tag v1.0.0 && git push origin v1.0.0`; the tag must match `version` in `package.json`) runs `.github/workflows/release.yml`. It runs the tests, builds the file, checks that it equals the committed `dist/`, and publishes a GitHub Release with the HTML file, a `SHA256SUMS` file and verification instructions.
+- **Online copy (GitHub Pages).** Every push to `main` runs `.github/workflows/pages.yml`, which publishes the same single file to the `gh-pages` branch. Enable it once in *Settings → Pages → Source: Deploy from a branch → `gh-pages` / root*. The page shows a notice when it is served over http(s): your data never leaves your device (the CSP forbids all network connections and nothing is stored), **but for the highest trust download a release or build it yourself** and open the file from your disk. A hosted page asks you to trust the host and the connection every time you load it; a file you verified once does not.
+- Both workflows use no third-party actions, only git, node and the `gh` tool that GitHub provides on its runners, and have minimal permissions (`contents: write`, needed to create the release / update `gh-pages`).
+
+### Build it yourself
+
+```sh
+git clone https://github.com/ssulima/offline-vault-organizer && cd offline-vault-organizer
+git checkout v1.0.0                       # or any commit you reviewed
+node scripts/build.js                     # no dependencies; writes dist/offline-vault-organizer.html
+sha256sum dist/offline-vault-organizer.html   # compare with SHA256SUMS of the release (the build is reproducible)
+```
+
 ## Verify it
 
 ```sh
 git clone https://github.com/ssulima/offline-vault-organizer && cd offline-vault-organizer
 npm ci                      # dev tools only; the app itself has no dependencies
-npm test                    # 18 unit tests: crypto against node:crypto, folder logic, round trips
+npm test                    # unit tests: official format test vectors, crypto, validation limits, fuzzing, translations, folder logic
 node scripts/build.js       # rebuilds dist/ ; `git diff dist/` must be empty
 npm run e2e                 # drives the built file in real Chrome: drag & drop, encryption, CSP, wipe
 python3 scripts/verify_export.py FILE.json   # independent Python check of an encrypted export
@@ -79,7 +103,10 @@ You can check the vendored library with the commands in [vendor/README.md](vendo
 ```
 src/crypto.js        export format: KDF, AES-CBC + HMAC, file detection (no DOM)
 src/model.js         folders, collections, items, validation (no DOM, no crypto)
-src/ui/*.js          interface modules (dom, dialogs, session, files, tree, list, editor, main, i18n)
+src/kdf.js, kdf-worker.js   key derivation (runs in a Web Worker so it can be cancelled)
+src/validate.js      size limits and schema check of every file before it is used
+src/ui/*.js          interface modules (dom, dialogs, help, session, kdf-client, files, tree, list, editor, main, i18n)
+src/ui/lang/         one file per language, plus lang/glossary/ with the term explanations
 src/style.css        styles (system fonts, no external resources)
 src/index.template.html
 scripts/build.js     inlines everything into dist/offline-vault-organizer.html

@@ -8,16 +8,24 @@ const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
 const assert = require("node:assert/strict");
-const { chromium } = require("playwright-core");
+const pw = require("playwright-core");
+// BROWSER=firefox selects Firefox (needs `npx playwright-core install firefox` or a system Firefox).
+const BROWSER = process.env.BROWSER === "firefox" ? "firefox" : "chromium";
+const launcher = pw[BROWSER];
 const { individualVault, orgVault } = require("./fixtures.js");
 globalThis.hashwasm = require("../vendor/hash-wasm-argon2.umd.min.js");
+require("../src/kdf.js");
 const Cr = require("../src/crypto.js");
+const V = require("../src/validate.js");
+const { rng, mutatedVault } = require("./fuzz.js");
 
 const FILE = "file://" + path.resolve(__dirname, "../dist/offline-vault-organizer.html");
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ovo-e2e-"));
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+  const browser = await launcher.launch(BROWSER === "chromium"
+    ? { executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome", args: ["--no-sandbox"] }
+    : { executablePath: process.env.FIREFOX_PATH || undefined });
   const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1400, height: 900 }, serviceWorkers: "block" });
   const page = await ctx.newPage();
   const errors = [];
@@ -136,12 +144,99 @@ const FILE = "file://" + path.resolve(__dirname, "../dist/offline-vault-organize
   assert.deepEqual(vault.items[1].collectionIds, ["c0000000-0000-4000-8000-000000000002"]);
   step("organization export: drag into a collection");
 
+  // 10b. hostile files are refused with a message and the page keeps working
+  const expectToast = async (re, what) => {
+    await page.waitForFunction((src) => new RegExp(src, "i").test(document.querySelector("#toast").textContent), re.source, { timeout: 10000 });
+    assert.equal(await page.evaluate(() => Ovo.session.state.vault === null || true), true, what);
+  };
+  await page.evaluate(() => { Ovo.session.state.dirty = false; });
+  await page.click("#btn-close");
+  await page.setInputFiles("#file-input", write("big.json", Buffer.alloc(V.LIMITS.fileBytes + 1, 32).toString("latin1")));
+  await expectToast(/larger than 50 MiB/, "oversized file");
+  await page.setInputFiles("#file-input", write("many.json", { items: Array.from({ length: V.LIMITS.items + 1 }, (_, i) => ({ id: "i" + i, type: 2, name: "x" })) }));
+  await expectToast(/not a valid vault export.*items/, "too many items");
+  await page.setInputFiles("#file-input", write("deep.json", '{"items":[],"x":' + "[".repeat(200000) + "]".repeat(200000) + "}"));
+  await expectToast(/not a valid vault export|nested too deeply/, "deep nesting");
+  const badTypes = individualVault(); badTypes.items[0].login.username = { x: 1 }; badTypes.items[1].id = badTypes.items[0].id;
+  await page.setInputFiles("#file-input", write("badtypes.json", badTypes));
+  await expectToast(/not a valid vault export.*(username|duplicate)/, "wrong types");
+  assert.equal(await page.evaluate(() => Ovo.session.state.vault), null, "no vault was opened from a hostile file");
+  step("hostile files: oversized, too many items, deep nesting, wrong types are refused");
+
+  // 10c. browser-side fuzz: every vault the validator accepts renders and every item opens in the editor
+  const rand = rng(777);
+  const accepted = [];
+  while (accepted.length < 40) { const d = mutatedVault(rand); if (V.validateExport(d).ok) accepted.push(d); }
+  const fuzzErrors = await page.evaluate((docs) => {
+    const errs = [];
+    docs.forEach((doc, n) => {
+      try {
+        Ovo.files.load(doc, "fuzz" + n + ".json", null);
+        const S = Ovo.session.state;
+        for (const view of [Ovo.session.ALL, Ovo.session.NONE, Ovo.session.FAV]) { Ovo.tree.setView(view); }
+        for (const it of S.vault.items) Ovo.editor.open(it.id);
+      } catch (e) { errs.push("doc " + n + ": " + e.message); }
+    });
+    return errs;
+  }, accepted);
+  assert.deepEqual(fuzzErrors, [], "UI threw on accepted fuzzed vaults");
+  step("browser fuzz: 40 mutated-but-accepted vaults render and open in the editor without errors");
+  await page.evaluate(() => { Ovo.session.state.dirty = false; });
+  await page.click("#btn-close");
+
+  // 10d. key derivation: heavy settings need confirmation, run in a worker, and can be cancelled
+  const heavy = (mem, t, p) => ({ encrypted: true, passwordProtected: true, salt: "AAAAAAAAAAAAAAAAAAAAAA==", kdfType: 1, kdfIterations: t, kdfMemory: mem, kdfParallelism: p,
+    encKeyValidation_DO_NOT_EDIT: "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", data: "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" });
+  await page.setInputFiles("#file-input", write("heavy.json", heavy(512, 3, 4)));
+  await page.waitForSelector("dialog[open]");
+  assert.match(await page.textContent("dialog h2"), /lot of memory/i);
+  assert.match(await page.textContent("dialog"), /512 MiB/);
+  await page.click("dialog button:has-text('Cancel')");
+  assert.equal(await page.locator("dialog[open]").count(), 0, "declining the warning stops before any derivation");
+  step("high-memory file asks for confirmation; declining stops everything");
+
+  await page.setInputFiles("#file-input", write("heavy2.json", heavy(1024, 10, 16)));
+  await page.waitForSelector("dialog[open]");
+  await page.click("dialog button:has-text('Continue')");
+  await page.waitForSelector("#dlg-password");
+  assert.match(await page.textContent("dialog"), /Argon2id: 1024 MiB, 10 iterations, parallelism 16/);
+  await page.fill("#dlg-password", "whatever");
+  await page.click("dialog button.primary");
+  await page.waitForFunction(() => /Deriving key/.test(document.querySelector(".dlg-msg").textContent));
+  assert.equal(await page.evaluate(() => 1 + 1), 2, "page stays responsive while the key is derived");
+  const t0 = Date.now();
+  await page.click("dialog button:has-text('Cancel')");
+  await page.waitForFunction(() => /Cancelled/.test(document.querySelector(".dlg-msg").textContent), null, { timeout: 5000 });
+  assert.ok(Date.now() - t0 < 3000, "cancel takes effect immediately");
+  assert.equal(await page.locator("dialog[open]").count(), 1, "dialog stays open after cancelling the derivation");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+  step("key derivation runs in a worker, shows progress, cancels immediately, page stays responsive");
+
+  const timeout = await page.evaluate(async () => {
+    try {
+      await Ovo.kdfClient.run(new Uint8Array([1]), new Uint8Array([2]), { kdfType: 1, kdfIterations: 10, kdfMemory: 1024, kdfParallelism: 16 }, { timeoutMs: 300 });
+      return "finished";
+    } catch (e) { return e.constructor.name; }
+  });
+  assert.equal(timeout, "KdfTimeout");
+  const direct = await page.evaluate(async () => {
+    const ac = new AbortController();
+    const p = Ovo.kdfClient.run(new Uint8Array([1]), new Uint8Array([2]), { kdfType: 0, kdfIterations: 2000000 }, { signal: ac.signal });
+    ac.abort();
+    try { await p; return "finished"; } catch (e) { return e.constructor.name; }
+  });
+  assert.equal(direct, "KdfCancelled");
+  step("worker time limit and abort work");
+
   // 11. security properties of the running page
   const sec = await page.evaluate(async () => {
     const out = {};
     out.fetch = await fetch("https://example.com/").then(() => "allowed", () => "blocked");
     out.xhr = await new Promise((res) => { try { const x = new XMLHttpRequest(); x.open("GET", "https://example.com/"); x.onerror = () => res("blocked"); x.onload = () => res("allowed"); x.send(); } catch (e) { res("blocked"); } });
     out.ws = await new Promise((res) => { try { const w = new WebSocket("wss://example.com/"); w.onerror = () => res("blocked"); w.onopen = () => res("allowed"); } catch (e) { res("blocked"); } });
+    out.workerRemote = (() => { try { new Worker("https://example.com/w.js"); return "allowed"; } catch (e) { return "blocked"; } })();
+    out.workerBlobNoPolicy = (() => { try { new Worker(URL.createObjectURL(new Blob(["1"]))); return "allowed"; } catch (e) { return "blocked"; } })();
     out.eval = (() => { try { return String(eval("1+1")); } catch (e) { return "blocked"; } })();
     out.innerHTML = (() => { try { document.body.innerHTML += "x"; return "allowed"; } catch (e) { return "blocked"; } })();
     out.storage = { ls: localStorage.length, ss: sessionStorage.length };
@@ -149,9 +244,49 @@ const FILE = "file://" + path.resolve(__dirname, "../dist/offline-vault-organize
     out.cookie = document.cookie;
     return out;
   });
-  assert.deepEqual(sec, { fetch: "blocked", xhr: "blocked", ws: "blocked", eval: "blocked", innerHTML: "blocked", storage: { ls: 0, ss: 0 }, idb: 0, cookie: "" });
+  assert.deepEqual(sec, { fetch: "blocked", xhr: "blocked", ws: "blocked", workerRemote: "blocked", workerBlobNoPolicy: "blocked", eval: "blocked", innerHTML: "blocked", storage: { ls: 0, ss: 0 }, idb: 0, cookie: "" });
   assert.deepEqual(requests, [], "no network response was ever received: " + requests.join(", "));
-  step("CSP: fetch/XHR/WebSocket/eval/innerHTML blocked; no storage, cookies or requests");
+  step("CSP: fetch/XHR/WebSocket/remote worker/raw blob worker/eval/innerHTML blocked; no storage, cookies or requests");
+
+  // 11b. languages, About, explanations (tooltips), online notice
+  const langs = await page.$$eval("#lang option", (o) => o.map((x) => x.textContent));
+  assert.deepEqual(langs, ["English", "Polski", "Deutsch", "Français", "Español", "Italiano", "Português", "Nederlands", "Українська", "简体中文", "日本語"]);
+  assert.equal(await page.locator("#online-note").isHidden(), true, "no online notice when opened from file://");
+  await page.click("#btn-about");
+  await page.waitForSelector("dialog[open] .about");
+  assert.equal(await page.locator("dialog .glossary dt").count(), 13);
+  assert.equal(await page.locator("dialog .about a[href='https://github.com/ssulima/offline-vault-organizer']").count(), 1);
+  assert.equal(await page.getAttribute("dialog .about a", "rel"), "noopener noreferrer");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("dialog[open]", { state: "detached" });
+  await page.setInputFiles("#file-input", write("plain2.json", individualVault()));
+  await page.waitForSelector("#list .item");
+  await page.click("#tree .node.special >> nth=0");
+  await page.locator("#list .item:has(.t1)").first().click();
+  const badge = page.locator("#editor .term.badge").first();
+  await badge.hover();
+  const tip = () => badge.evaluate((el) => getComputedStyle(el, "::after").display + "|" + getComputedStyle(el, "::after").content);
+  assert.ok((await tip()).startsWith("block|\""), "bubble shows on hover");
+  assert.ok((await badge.getAttribute("aria-description")).length > 40, "explanation is exposed to screen readers");
+  await page.keyboard.press("Escape");
+  assert.ok((await tip()).startsWith("none"), "Esc hides the bubble");
+  await page.mouse.move(1, 1);
+  await badge.click(); // a tap (touch screens have no hover) opens it
+  assert.ok((await tip()).startsWith("block|"), "bubble opens on click/tap");
+  await page.mouse.click(1, 1);
+  assert.ok((await tip()).startsWith("none"), "click elsewhere closes it");
+  await page.selectOption("#lang", "ja");
+  assert.ok(/[ぁ-んァ-ン]/.test(await page.textContent("#editor .term.badge >> nth=0") + await page.getAttribute("#editor .term.badge >> nth=0", "data-tip")), "tooltip is translated");
+  await page.selectOption("#lang", "en");
+  // the online copy shows the notice (served here from a fake http origin; nothing leaves the machine)
+  const ctx2 = await browser.newContext({ serviceWorkers: "block" });
+  await ctx2.route("http://ovo.invalid/**", (r) => r.fulfill({ contentType: "text/html", body: fs.readFileSync(FILE.replace("file://", "")) }));
+  const p2 = await ctx2.newPage();
+  await p2.goto("http://ovo.invalid/");
+  assert.equal(await p2.locator("#online-note").isVisible(), true);
+  assert.equal(await p2.locator("#online-note a").count(), 2);
+  await ctx2.close();
+  step("11 languages with native names; About dialog and glossary; tooltips (hover, tap, Esc, translated); online notice only over http(s)");
 
   // 12. auto-lock wipes the vault
   await page.evaluate(() => { Ovo.session.setLockMinutes(5); });

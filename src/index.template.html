@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Offline Vault Organizer</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><strong data-t="appName">Offline Vault Organizer</strong><small data-t="brandSub"></small></div>
+  <div class="top-actions">
+    <button type="button" class="btn-open" data-t="open"></button>
+    <button type="button" id="btn-undo" data-t="undo" disabled></button>
+    <button type="button" id="btn-save-enc" class="primary" data-t="saveEncrypted"></button>
+    <button type="button" id="btn-save-plain" data-t="savePlain"></button>
+    <button type="button" id="btn-close" data-t="close"></button>
+    <select id="lock-select" data-t-label="autoLockOff"></select>
+    <select id="lang" data-t-label="language"></select>
+  </div>
+</header>
+<div id="lock-warning" class="lock-warning" role="alert" hidden></div>
+<div id="status" class="status" aria-live="polite"></div>
+
+<main class="start">
+  <h1 data-t="appName"></h1>
+  <p data-t="tagline"></p>
+  <div class="dropzone"><span data-t="dropHere"></span> <button type="button" class="btn-open primary" data-t="chooseFile"></button></div>
+  <ul class="notes">
+    <li data-t="startNote1"></li>
+    <li data-t="startNote2"></li>
+    <li data-t="startNote3"></li>
+  </ul>
+  <h2 data-t="howTo"></h2>
+  <ol class="notes"><li data-t="howTo1"></li><li data-t="howTo2"></li><li data-t="howTo3"></li></ol>
+  <p class="muted" data-t="sourceAuthor"></p>
+</main>
+
+<div class="app" id="app">
+  <nav id="tree" class="pane tree" role="navigation"></nav>
+  <section class="pane listpane">
+    <div class="filters">
+      <input id="search" type="search" data-t-placeholder="search" data-t-label="search" autocomplete="off" spellcheck="false">
+      <select id="type-filter" data-t-label="allTypes"></select>
+    </div>
+    <div id="bulk" class="bulk"></div>
+    <div id="list" class="list" role="listbox" aria-multiselectable="true"></div>
+  </section>
+  <section id="editor" class="pane editor"></section>
+</div>
+
+<input id="file-input" type="file" accept=".json,application/json" hidden>
+<div id="toast" class="toast" role="status" hidden></div>
+<script>{{SCRIPT}}</script>
+</body>
+</html>

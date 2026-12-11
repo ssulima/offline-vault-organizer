@@ -1,0 +1,26 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - name: dist/ is reproducible from the sources
+        run: |
+          node scripts/build.js
+          git diff --exit-code -- dist/
+      - name: vendored library matches the npm package
+        run: |
+          npm pack hash-wasm@4.13.0 >/dev/null
+          tar -xzf hash-wasm-4.13.0.tgz package/dist/argon2.umd.min.js
+          cmp package/dist/argon2.umd.min.js vendor/hash-wasm-argon2.umd.min.js
+      - name: end-to-end test in Chrome
+        run: |
+          CHROME_PATH=$(which google-chrome || which chromium) npm run e2e

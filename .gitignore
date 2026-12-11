@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 *.log
 # Never commit real vault exports.
 *.export.json

@@ -35,6 +35,22 @@ Kod napisał asystent AI (Claude) pod kierunkiem autora. Traktuj go jak każdy c
 
 Zaszyfrowanych eksportów „tylko to konto”. Są szyfrowane kluczem, który nigdy nie opuszcza Twojego konta, więc żadne inne narzędzie ich nie odczyta. Wyeksportuj ponownie jako zwykły `.json` albo jako `.json` **chroniony hasłem**. CSV nie jest obsługiwany (gubi dane).
 
+## Zrzuty ekranu
+
+Sejf demonstracyjny z wymyślonymi danymi. Nic tu nie jest prawdziwe.
+
+![Foldery po lewej, wpisy pośrodku, edytor po prawej](docs/img/main-pl.png)
+
+*Drzewo folderów, lista wpisów i edytor. Sekrety są zamaskowane do czasu naciśnięcia „Pokaż”.*
+
+![Trzy zaznaczone wpisy na liście, gotowe do przeciągnięcia na folder](docs/img/select-pl.png)
+
+*Zaznacz kilka wpisów (Ctrl/Cmd+klik, Shift+klik, pola wyboru) i przeciągnij je na folder albo użyj „Przenieś do…”.*
+
+![Okno zapisu eksportu chronionego hasłem z Argon2id](docs/img/encrypt-pl.png)
+
+*Zapis z ponownym zaszyfrowaniem, PBKDF2 lub Argon2id. Plik jest odszyfrowywany ponownie i sprawdzany przed rozpoczęciem pobierania.*
+
 ## Jak używać
 
 1. Pobierz `dist/offline-vault-organizer.html` (albo zbuduj go, zob. niżej).
@@ -69,7 +85,7 @@ src/index.template.html
 scripts/build.js     skleja wszystko w dist/offline-vault-organizer.html
 scripts/verify_export.py   niezależne sprawdzenie odszyfrowania
 vendor/              Argon2 z hash-wasm (jedyny cudzy kod)
-test/                testy jednostkowe, test end-to-end, syntetyczne dane
+test/                testy jednostkowe, test end-to-end, syntetyczne dane, generator zrzutów (docs/img/)
 docs/                ARCHITECTURE, SECURITY (wersje angielska i polska)
 ```
 

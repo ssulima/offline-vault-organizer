@@ -35,6 +35,22 @@ The code is written by an AI assistant (Claude) under the author's direction. Tr
 
 "Account restricted" encrypted exports. They are encrypted with a key that never leaves your account, so no other tool can read them. Export again as plain `.json` or as **Password protected** `.json`. CSV is not supported (it loses data).
 
+## Screenshots
+
+Demo vault with invented data. Nothing here is real.
+
+![Folders on the left, items in the middle, the editor on the right](docs/img/main-en.png)
+
+*Folder tree, item list and editor. Secrets are masked until you press Show.*
+
+![Three items selected in the list, ready to drag onto a folder](docs/img/select-en.png)
+
+*Select several items (Ctrl/Cmd-click, Shift-click, checkboxes) and drag them onto a folder, or use "Move to…".*
+
+![Dialog for saving a password-protected export with Argon2id](docs/img/encrypt-en.png)
+
+*Save re-encrypted with PBKDF2 or Argon2id. The file is decrypted again and checked before the download starts.*
+
 ## Use it
 
 1. Download `dist/offline-vault-organizer.html` (or build it, below).
@@ -69,7 +85,7 @@ src/index.template.html
 scripts/build.js     inlines everything into dist/offline-vault-organizer.html
 scripts/verify_export.py   independent decryption check
 vendor/              hash-wasm Argon2 (the only third-party code)
-test/                unit tests, end-to-end test, synthetic fixtures
+test/                unit tests, end-to-end test, synthetic fixtures, screenshot generator (docs/img/)
 docs/                ARCHITECTURE.md, SECURITY.md (+ Polish versions: *.pl.md)
 ```
 

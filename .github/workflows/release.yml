@@ -1,0 +1,58 @@
+# Creates a GitHub Release when a version tag is pushed (v1.2.3).
+#
+# The release contains the single HTML file, a SHA256SUMS file and notes explaining how to verify
+# them. Like pages.yml it uses no third-party actions: only git, node, sha256sum and the `gh`
+# command-line tool that is preinstalled on the runner.
+#
+# Cutting a release:   git tag v1.0.0 && git push origin v1.0.0
+# (the tag must match "version" in package.json, without the "v").
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write # needed only to create the release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the sources at the tag
+        run: |
+          git clone --quiet "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" src
+          git -C src checkout --quiet "${GITHUB_SHA}"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: The tag matches package.json
+        working-directory: src
+        run: |
+          want="v$(node -p "require('./package.json').version")"
+          if [ "$want" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME does not match package.json ($want)"; exit 1; fi
+      - name: Install dev dependencies and run the tests
+        working-directory: src
+        run: |
+          npm ci
+          npm test
+      - name: Build and check it matches the committed dist/
+        working-directory: src
+        run: |
+          node scripts/build.js
+          git diff --exit-code -- dist/
+      - name: Create the release
+        run: |
+          mkdir out
+          cp "src/dist/offline-vault-organizer.html" "out/offline-vault-organizer-${GITHUB_REF_NAME}.html"
+          (cd out && sha256sum "offline-vault-organizer-${GITHUB_REF_NAME}.html" > SHA256SUMS)
+          sum=$(cut -d' ' -f1 out/SHA256SUMS)
+          cat > notes.md <<NOTES
+          Offline Vault Organizer ${GITHUB_REF_NAME}: one HTML file, open it from your disk.
+
+          SHA-256: \`${sum}\`
+
+          **Verify before you trust it**
+          - Check the file: \`sha256sum -c SHA256SUMS\` (Linux), \`shasum -a 256 -c SHA256SUMS\` (macOS) or \`Get-FileHash -Algorithm SHA256 <file>\` (Windows) and compare with the value above.
+          - Better: build it yourself from this tag and compare. \`git clone https://github.com/${GITHUB_REPOSITORY} && cd offline-vault-organizer && git checkout ${GITHUB_REF_NAME} && node scripts/build.js && sha256sum dist/offline-vault-organizer.html\` (no dependencies needed; the build is reproducible).
+          - The file is built from the source at this tag by the \`release\` workflow in this repository.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

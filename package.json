@@ -1,0 +1,16 @@
+{
+  "name": "offline-vault-organizer",
+  "version": "1.0.0",
+  "description": "Offline, dependency-free tool to reorganize and edit a password manager JSON export.",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "test": "node --test test/crypto-model.test.js test/security.test.js test/i18n.test.js",
+    "e2e": "node scripts/build.js && node test/e2e.js"
+  },
+  "devDependencies": {
+    "hash-wasm": "4.13.0",
+    "playwright-core": "1.66.0"
+  }
+}
